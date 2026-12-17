@@ -16,6 +16,7 @@ const SENSITIVE = (process.env.SENSITIVE_WORDS ?? 'Garmin,GARMIN,garmin,台灣�
 const FULL = process.env.FULL_SYNC === '1';
 
 const DATA_FILE = path.join(ROOT, 'data', 'items.js');
+const BODY_FILE = path.join(ROOT, 'data', 'body.js'); // 內文另外放，網頁首頁載入比較快
 const SVG_DIR = path.join(ROOT, 'svg');
 
 if (!TOKEN) {
@@ -128,14 +129,15 @@ async function pageBody(id, depth = 0) {
   return out;
 }
 
+function readJs(file) {
+  if (!fs.existsSync(file)) return null;
+  const s = fs.readFileSync(file, 'utf8');
+  try { return JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1)); } catch { return null; }
+}
 function loadOld() {
-  if (!fs.existsSync(DATA_FILE)) return {};
-  const s = fs.readFileSync(DATA_FILE, 'utf8');
-  const json = s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1);
-  try {
-    const d = JSON.parse(json);
-    return Object.fromEntries((d.items || []).map(i => [i.pid, i]));
-  } catch { return {}; }
+  const d = readJs(DATA_FILE); if (!d) return {};
+  const B = readJs(BODY_FILE) || {};
+  return Object.fromEntries((d.items || []).map(i => [i.pid, { ...i, body: i.body || B[i.pid] || [] }]));
 }
 
 function safeId(s) { return String(s).replace(/[^A-Za-z0-9_-]/g, '_'); }
@@ -164,6 +166,12 @@ async function main() {
   const pages = await queryAll();
   console.log(`Notion 資料庫共 ${pages.length} 頁`);
 
+  // 編號重複時，圖檔名加上頁面代碼避免互相覆蓋
+  const idCount = {};
+  pages.forEach(p => { const v = prop(p.properties['編號']); if (v) idCount[v] = (idCount[v] || 0) + 1; });
+  const dups = Object.keys(idCount).filter(k => idCount[k] > 1);
+  if (dups.length) console.log(`注意：編號重複 ${dups.join(', ')}，請到 Notion 修正`);
+
   const items = [];
   const skipped = [];
   const failed = [];
@@ -186,12 +194,14 @@ async function main() {
     };
     if (page.archived || page.in_trash) return;
     if (SKIP_STATUS.includes(it.status)) { skipped.push(`${it.id} ${it.name}（${it.status}）`); return; }
+    if (!it.name) { skipped.push(`${it.id}（沒有名稱）`); return; }
 
     const prev = old[page.id];
     const files = prop(P['圖解']) || [];
     const f = files.find(x => /\.svg(\?|$)/i.test(x.name) || /\.svg(\?|$)/i.test(x.url)) || files[0];
     const ext = f ? ((f.name.match(/\.(svg|gif|png|jpe?g|webp)$/i) || [, 'svg'])[1].toLowerCase()) : '';
-    const img = f ? `svg/${safeId(it.id)}.${ext}` : '';
+    const base = safeId(it.id) + (idCount[it.id] > 1 ? '_' + page.id.replace(/-/g, '').slice(0, 6) : '');
+    const img = f ? `svg/${base}.${ext}` : '';
 
     if (prev && prev.edited === it.edited && (!img || fs.existsSync(path.join(ROOT, img)))) {
       it.body = prev.body || [];
@@ -205,7 +215,16 @@ async function main() {
         console.log(`  ${it.id} 內文讀取失敗，先沿用舊內容：${e.message}`);
         it.body = prev?.body || [];
       }
-      if (f && await download(f.url, path.join(ROOT, img))) it.img = img;
+      // Notion 的檔案網址一小時後失效，下載失敗就重新取得網址再試一次
+      let ok = f && await download(f.url, path.join(ROOT, img));
+      if (f && !ok) {
+        try {
+          const fresh = prop((await api('GET', `/pages/${page.id}`)).properties['圖解']) || [];
+          const g = fresh.find(x => x.name === f.name) || fresh[0];
+          if (g) ok = await download(g.url, path.join(ROOT, img));
+        } catch { /* 下次同步再試 */ }
+      }
+      if (ok) it.img = img;
       else { it.img = prev?.img && fs.existsSync(path.join(ROOT, prev.img)) ? prev.img : ''; if (f) { failed.push(it.id); retry = true; } }
       if (retry) it.edited = prev?.edited || ''; // 沒讀完整，下次同步再試
       updated++;
@@ -229,8 +248,11 @@ async function main() {
   }
 
   const cats = [...new Set(items.map(i => i.cat).filter(Boolean))];
-  const data = { generated: new Date().toISOString(), count: items.length, cats, items };
-  fs.writeFileSync(DATA_FILE, '/* 由 scripts/sync-notion.mjs 自動產生，請勿手動修改，改內容請到 Notion */\nwindow.MECH_DATA = ' + JSON.stringify(data) + ';\n');
+  const head = '/* 由 scripts/sync-notion.mjs 自動產生，請勿手動修改，改內容請到 Notion */\n';
+  const bodies = Object.fromEntries(items.map(i => [i.pid, i.body || []]));
+  const data = { generated: new Date().toISOString(), count: items.length, cats, items: items.map(({ body, ...r }) => r) };
+  fs.writeFileSync(DATA_FILE, head + 'window.MECH_DATA = ' + JSON.stringify(data) + ';\n');
+  fs.writeFileSync(BODY_FILE, head + 'window.MECH_BODY = ' + JSON.stringify(bodies) + ';\n');
 
   console.log(`發布 ${items.length} 項，本次更新 ${updated} 項，略過 ${skipped.length} 項`);
   if (skipped.length) console.log('略過：\n  ' + skipped.join('\n  '));

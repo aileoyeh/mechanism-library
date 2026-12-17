@@ -41,7 +41,7 @@ main{flex:1;min-width:0}
 .bar .info b{color:var(--ink)}
 .hint{color:#a35a07;background:#fff7ec;border:1px solid #f5d3a6;border-radius:7px;padding:6px 12px;margin-bottom:12px;display:none}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:box-shadow .15s,border-color .15s}
+.card{content-visibility:auto;contain-intrinsic-size:auto 300px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:box-shadow .15s,border-color .15s}
 .card:hover{box-shadow:0 6px 18px rgba(0,0,0,.08);border-color:#b9c2cd}
 .card .thumb{aspect-ratio:16/10;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center}
 .card .thumb img{width:100%;height:100%;object-fit:contain}
@@ -231,9 +231,19 @@ function lev(a,b,max){ // 編輯距離（超過 max 提早結束）
   return prev[b.length];
 }
 function subseq(t,s){ let k=0; for(const c of s){ if(c===t[k]) k++; if(k===t.length) return true; } return false; }
+function bodyNorm(i){ return norm((i.body||[]).map(b=>b.x||(b.rows||[]).flat().join(' ')).join(' ')); }
+// 內文放在 data/body.js，網頁先顯示，背景再載入（首頁快很多）
+let bodyP=null;
+function loadBody(){
+  if(bodyP) return bodyP;
+  bodyP=new Promise(ok=>{ if(window.MECH_BODY||ITEMS.every(i=>i.body)) return ok();
+    const s=document.createElement('script'); s.src='data/body.js?v='+encodeURIComponent(D.generated||''); s.onload=s.onerror=()=>ok(); document.head.appendChild(s); })
+  .then(()=>{ const B=window.MECH_BODY||{}; ITEMS.forEach(i=>{ if(!i.body) i.body=B[i.pid]||[]; i._bd=bodyNorm(i); }); if(query) renderGrid(); });
+  return bodyP;
+}
 ITEMS.forEach(i=>{
   i._id=norm(i.id); i._nm=norm(i.name); i._en=norm(i.en); i._ct=norm(i.cat);
-  i._tx=norm([i.summary,i.app,i.points].join(' ')); i._bd=norm((i.body||[]).map(b=>b.x||(b.rows||[]).flat().join(' ')).join(' '));
+  i._tx=norm([i.summary,i.app,i.points].join(' ')); i._bd=bodyNorm(i);
   i._ew=String(i.en||'').normalize('NFKC').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>1);
   i._nmset=new Set(i._nm); i._all=i._nm+i._ct+i._tx+i._en;
 });
@@ -305,7 +315,7 @@ function filter(){
   return r;
 }
 function card(i,k){
-  return `<div class="card" data-k="${k}"><div class="thumb">${i.img?`<img loading="lazy" src="${esc(i.img)}" alt="${esc(i.name)}">`:'<span style="color:#aaa">（尚無圖解）</span>'}</div>
+  return `<div class="card" data-k="${k}"><div class="thumb">${i.img?`<img loading="lazy" decoding="async" src="${esc(i.img)}" alt="${esc(i.name)}">`:'<span style="color:#aaa">（尚無圖解）</span>'}</div>
   <div class="t"><span class="id">${esc(i.id)}</span><span class="n">${esc(i.name)}</span>
   <div class="s">${esc(i.summary)}</div><span class="chip">${esc(i.cat)}</span>${i.status&&i.status!=='已完成'?` <span class="chip warn">${esc(i.status)}</span>`:''}</div></div>`;
 }
@@ -355,11 +365,7 @@ async function svgText(i){
   catch(e){ return null; } // 離線用 file:// 開啟時 fetch 會失敗
 }
 function curSvg(){ return $('anim').querySelector('svg'); }
-async function open(k){
-  if (k<0 || k>=list.length) return;
-  cur = k; const i = list[k];
-  $('dId').textContent=i.id; $('dName').textContent=i.name; $('dCat').textContent=i.cat;
-  $('ytBtn').href = i.video || ('https://www.youtube.com/results?search_query='+encodeURIComponent(i.en||i.name));
+function renderText(i){
   const pts = pointsList(i.points);
   $('dText').innerHTML =
     (i.summary?`<h3>一句話說明</h3><p>${esc(i.summary)}</p>`:'') +
@@ -368,6 +374,14 @@ async function open(k){
     bodyHtml(i.body) +
     (i.en?`<p style="color:var(--sub);margin-top:14px">英文關鍵字：${esc(i.en)}</p>`:'');
   $('dText').querySelectorAll('h3').forEach((el,n)=>{ el.textContent=('①②③④⑤⑥⑦⑧⑨⑩⑪⑫'[n]||'')+' '+el.textContent; });
+}
+async function open(k){
+  if (k<0 || k>=list.length) return;
+  cur = k; const i = list[k];
+  $('dId').textContent=i.id; $('dName').textContent=i.name; $('dCat').textContent=i.cat;
+  $('ytBtn').href = i.video || ('https://www.youtube.com/results?search_query='+encodeURIComponent(i.en||i.name));
+  renderText(i);
+  if(!i.body) loadBody().then(()=>{ if(list[cur]===i) renderText(i); });
   $('detail').classList.add('on'); document.body.style.overflow='hidden';
   if (location.hash.slice(1)!==i.id) history.replaceState(null,'','#'+encodeURIComponent(i.id));
   paused=false; $('playBtn').textContent='⏸ 暫停';
@@ -396,9 +410,9 @@ function applySpeed(){
 $('speed').onchange=applySpeed;
 
 document.addEventListener('keydown',e=>{
-  if (e.target.matches('input,select,textarea')) { if(e.key==='Escape') e.target.blur(); return; }
+  if (e.target.matches && e.target.matches('input,select,textarea')) { if(e.key==='Escape') e.target.blur(); return; }
   if ($('help').classList.contains('on')){ if(e.key==='Escape') $('help').classList.remove('on'); return; }
-  if ($('rec').classList.contains('on')) return;
+  if ($('rec').classList.contains('on')){ if(e.key==='Escape') $('rCancel').click(); return; }
   if ($('detail').classList.contains('on')){
     if(e.key==='ArrowLeft') open(cur-1); else if(e.key==='ArrowRight') open(cur+1);
     else if(e.key==='Escape') close(); else if(e.key===' '){ e.preventDefault(); $('playBtn').click(); }
@@ -421,17 +435,17 @@ function md(i){
   });
   return s.replace(/\n{3,}/g,'\n\n');
 }
-$('mdBtn').onclick=()=>{ const i=list[cur]; save(fname(i)+'.md', new Blob([md(i)],{type:'text/markdown;charset=utf-8'})); };
+$('mdBtn').onclick=async()=>{ const i=list[cur]; await loadBody(); save(fname(i)+'.md', new Blob([md(i)],{type:'text/markdown;charset=utf-8'})); };
 $('docBtn').onclick=()=>{ const i=list[cur];
   const html=`<html><head><meta charset="utf-8"><style>body{font-family:"Microsoft JhengHei";font-size:11pt}h1{font-size:16pt}h3{font-size:12pt;color:#16324f}td{border:1px solid #999;padding:3px 6px}table{border-collapse:collapse}</style></head><body><h1>${esc(i.id)} ${esc(i.name)}</h1><p>製程大類：${esc(i.cat)}</p>${$('dText').innerHTML}</body></html>`;
   save(fname(i)+'.doc', new Blob(['\ufeff'+html],{type:'application/msword'})); };
-$('copyBtn').onclick=async()=>{ try{ await navigator.clipboard.writeText(md(list[cur])); toast('已複製'); }catch(e){ toast('瀏覽器不允許複製'); } };
+$('copyBtn').onclick=async()=>{ await loadBody(); try{ await navigator.clipboard.writeText(md(list[cur])); toast('已複製'); }catch(e){ toast('瀏覽器不允許複製'); } };
 $('linkBtn').onclick=async()=>{ try{ await navigator.clipboard.writeText(location.href.split('#')[0]+'#'+list[cur].id); toast('已複製連結'); }catch(e){ toast('瀏覽器不允許複製'); } };
 $('printBtn').onclick=()=>window.print();
 $('svgBtn').onclick=async()=>{ const i=list[cur]; if(!i.img) return toast('這項沒有圖解');
   const t=await svgText(i); if(t) save(fname(i)+'.svg', new Blob([t],{type:'image/svg+xml'})); else window.open(i.img,'_blank'); };
 
-$('expList').onclick=()=>{
+$('expList').onclick=()=>{ // 清單不含內文
   const r = list.length?list:filter();
   const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
   const csv='\ufeff'+['編號,名稱,製程大類,一句話說明,設計重點,典型應用,英文關鍵字'].concat(r.map(i=>[i.id,i.name,i.cat,i.summary,i.points,i.app,i.en].map(q).join(','))).join('\r\n');
@@ -480,6 +494,7 @@ $('rGo').onclick=async()=>{
 
 // ---------- 啟動 ----------
 renderCats(); renderGrid();
+(window.requestIdleCallback||setTimeout)(()=>loadBody(),{timeout:1500});
 function fromHash(){ const id=decodeURIComponent(location.hash.slice(1)); if(!id) return; if(!list.some(x=>x.id===id)){ cat=''; query=''; $('q').value=''; renderCats(); renderGrid(); } const k=list.findIndex(x=>x.id===id); if(k>=0){ if(k>=shown){ shown=k+1; renderGrid(); } open(k); } }
 window.addEventListener('hashchange',fromHash); fromHash();
 })();
