@@ -26,15 +26,24 @@ if (!TOKEN) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function api(method, url, body, tries = 0) {
-  const res = await fetch(url.startsWith('http') ? url : API + url, {
-    method,
-    headers: {
-      Authorization: `Bearer ${TOKEN}`,
-      'Notion-Version': NOTION_VERSION,
-      'Content-Type': 'application/json',
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(url.startsWith('http') ? url : API + url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${TOKEN}`,
+        'Notion-Version': NOTION_VERSION,
+        'Content-Type': 'application/json',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(60000),
+    });
+  } catch (e) {
+    // 網路中斷或逾時：等一下再試
+    if (tries >= 6) throw new Error(`連線失敗：${url}（${e.cause?.code || e.message}）`);
+    await sleep(1000 * 2 ** tries);
+    return api(method, url, body, tries + 1);
+  }
   if (res.status === 429 || res.status >= 500) {
     if (tries >= 6) throw new Error(`Notion API ${res.status}：${url}`);
     const wait = Number(res.headers.get('retry-after') || 0) * 1000 || 1000 * 2 ** tries;
@@ -132,10 +141,12 @@ function loadOld() {
 function safeId(s) { return String(s).replace(/[^A-Za-z0-9_-]/g, '_'); }
 
 async function download(url, file) {
-  for (let i = 0; i < 4; i++) {
-    const r = await fetch(url);
-    if (r.ok) { fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); return true; }
-    await sleep(1000 * (i + 1));
+  for (let i = 0; i < 5; i++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(60000) });
+      if (r.ok) { fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); return true; }
+    } catch (e) { /* 網路錯誤，重試 */ }
+    await sleep(1500 * (i + 1));
   }
   return false;
 }
@@ -155,6 +166,7 @@ async function main() {
 
   const items = [];
   const skipped = [];
+  const failed = [];
   let updated = 0;
 
   await pool(pages, 3, async page => {
@@ -185,10 +197,19 @@ async function main() {
       it.body = prev.body || [];
       it.img = prev.img || img;
     } else {
-      it.body = await pageBody(page.id);
+      let retry = false;
+      try {
+        it.body = await pageBody(page.id);
+      } catch (e) {
+        retry = true;
+        console.log(`  ${it.id} 內文讀取失敗，先沿用舊內容：${e.message}`);
+        it.body = prev?.body || [];
+      }
       if (f && await download(f.url, path.join(ROOT, img))) it.img = img;
-      else it.img = '';
+      else { it.img = prev?.img && fs.existsSync(path.join(ROOT, prev.img)) ? prev.img : ''; if (f) { failed.push(it.id); retry = true; } }
+      if (retry) it.edited = prev?.edited || ''; // 沒讀完整，下次同步再試
       updated++;
+      if (updated % 100 === 0) console.log(`  已處理 ${updated} 項…`);
     }
 
     const text = JSON.stringify(it);
@@ -213,6 +234,7 @@ async function main() {
 
   console.log(`發布 ${items.length} 項，本次更新 ${updated} 項，略過 ${skipped.length} 項`);
   if (skipped.length) console.log('略過：\n  ' + skipped.join('\n  '));
+  if (failed.length) console.log(`圖檔下載失敗 ${failed.length} 項，下次同步會再試：${failed.join(', ')}`);
 }
 
 main().catch(e => { console.error(e.message || e); process.exit(1); });
