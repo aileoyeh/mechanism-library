@@ -123,7 +123,7 @@ mark{background:#fff2a8;color:inherit;padding:0 1px;border-radius:2px}
   <button class="hbtn" id="helpBtn">說明</button>
 </header>
 <div class="wrap">
-  <aside><div class="ttl">① 製程大類</div><div id="cats"></div></aside>
+  <aside><div id="cats"></div></aside>
   <main>
     <div class="bar">
       <select id="catSel" style="display:none;font:inherit;padding:6px;border-radius:7px;border:1px solid var(--line)"></select>
@@ -453,22 +453,28 @@ $('rGo').onclick=async()=>{
   // 依目前速度調整後的 SVG
   const s=curSvg(); const src = s ? new XMLSerializer().serializeToString(s) : t;
   const W=+$('rRes').value, H=Math.round(W*0.625), sec=+$('rSec').value, fps=30;
-  const img=new Image(); const url=URL.createObjectURL(new Blob([src],{type:'image/svg+xml'}));
-  await new Promise((ok,ng)=>{ img.onload=ok; img.onerror=ng; img.src=url; }).catch(()=>{});
+  // 畫到 canvas 的 SVG 圖片不會自己動，所以每一格都把動畫的 begin 往前推 t 秒，讓那張圖剛好停在第 t 秒的樣子
+  const doc=new DOMParser().parseFromString(src,'image/svg+xml');
+  const anims=[...doc.querySelectorAll('animate,animateTransform,animateMotion,set,animateColor')].map(el=>[el,el.getAttribute('begin')||'0s']);
+  const shift=(b,t)=>b.split(';').map(x=>{ const m=x.trim().match(/^(-?[\d.]+)(ms|s)?$/); return m?((+m[1])*(m[2]==='ms'?0.001:1)-t).toFixed(3)+'s':x; }).join(';');
+  const frameSrc=t=>{ anims.forEach(([el,b])=>el.setAttribute('begin',shift(b,t))); return new XMLSerializer().serializeToString(doc); };
+  const loadImg=s=>new Promise(ok=>{ const im=new Image(), u=URL.createObjectURL(new Blob([s],{type:'image/svg+xml'})); im.onload=()=>{ URL.revokeObjectURL(u); ok(im); }; im.onerror=()=>{ URL.revokeObjectURL(u); ok(null); }; im.src=u; });
+  let img=await loadImg(frameSrc(0)); const url='';
   const c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d');
   const vb=(s&&s.viewBox&&s.viewBox.baseVal&&s.viewBox.baseVal.width)?s.viewBox.baseVal:{width:640,height:400};
   const sc=Math.min(W/vb.width,H/vb.height), dw=vb.width*sc, dh=vb.height*sc;
-  const draw=()=>{ g.fillStyle='#fff'; g.fillRect(0,0,W,H); g.drawImage(img,(W-dw)/2,(H-dh)/2,dw,dh); };
+  const draw=()=>{ g.fillStyle='#fff'; g.fillRect(0,0,W,H); if(img) g.drawImage(img,(W-dw)/2,(H-dh)/2,dw,dh); };
+  let busy=false; const renderAt=async t=>{ if(busy) return; busy=true; const im=await loadImg(frameSrc(t)); if(im) img=im; draw(); busy=false; };
   draw();
   const fmt=$('rFmt').value, ext=fmt.includes('mp4')?'mp4':'webm';
   const stream=c.captureStream(fps); const rec=new MediaRecorder(stream,{mimeType:fmt,videoBitsPerSecond:W>=1920?8e6:5e6});
   const chunks=[]; rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
   let cancelled=false, raf, t0;
-  rec.onstop=()=>{ cancelAnimationFrame(raf); URL.revokeObjectURL(url); recStop=null;
+  rec.onstop=()=>{ cancelAnimationFrame(raf); recStop=null;
     if(!cancelled){ save(fname(i)+'.'+ext, new Blob(chunks,{type:fmt.split(';')[0]})); $('rMsg').textContent='完成，已下載。'; setTimeout(()=>$('rec').classList.remove('on'),800); } };
   recStop=(c)=>{ cancelled=!!c; if(rec.state!=='inactive') rec.stop(); };
   rec.start(500); t0=performance.now();
-  const loop=now=>{ draw(); const p=(now-t0)/1000/sec; $('rBar').style.width=Math.min(100,p*100)+'%'; $('rMsg').textContent=`錄製中… ${Math.min(sec,((now-t0)/1000)).toFixed(1)} / ${sec} 秒`; if(p>=1) return rec.stop(); raf=requestAnimationFrame(loop); };
+  const loop=now=>{ renderAt((now-t0)/1000); const p=(now-t0)/1000/sec; $('rBar').style.width=Math.min(100,p*100)+'%'; $('rMsg').textContent=`錄製中… ${Math.min(sec,((now-t0)/1000)).toFixed(1)} / ${sec} 秒`; if(p>=1) return rec.stop(); raf=requestAnimationFrame(loop); };
   raf=requestAnimationFrame(loop);
 };
 
