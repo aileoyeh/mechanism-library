@@ -1,0 +1,63 @@
+name: 同步 Notion 並發布
+
+on:
+  schedule:
+    - cron: '0 19 * * *'   # 每天台灣時間 03:00 自動同步
+  workflow_dispatch:
+    inputs:
+      full:
+        description: '全部重新下載（不勾只更新有改過的項目）'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: sync-deploy
+  cancel-in-progress: false
+
+jobs:
+  sync-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 從 Notion 讀取資料
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATABASE_ID: ${{ vars.NOTION_DATABASE_ID }}
+          FULL_SYNC: ${{ inputs.full && '1' || '0' }}
+        run: node scripts/sync-notion.mjs
+
+      - name: 把更新存回倉庫
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data svg
+          if git diff --cached --quiet; then
+            echo "Notion 沒有變更"
+          else
+            git commit -m "同步 Notion 圖解庫 $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

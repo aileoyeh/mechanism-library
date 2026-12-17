@@ -1,0 +1,218 @@
+// 從 Notion 資料庫同步「自動化機構動態圖解庫」到 data/items.js 與 svg/
+// 用法：NOTION_TOKEN=secret_xxx node scripts/sync-notion.mjs
+// 只用 Node 內建功能（Node 18 以上），不需要安裝套件。
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const TOKEN = process.env.NOTION_TOKEN;
+const DB_ID = (process.env.NOTION_DATABASE_ID || '42562288bc138131b7a1c2bb33f0fc3d').replace(/-/g, '');
+const API = process.env.NOTION_API_BASE || 'https://api.notion.com/v1';
+const NOTION_VERSION = '2022-06-28';
+// 狀態是這些的項目不發布（逗號分隔）
+const SKIP_STATUS = (process.env.SKIP_STATUS ?? '待製作').split(',').map(s => s.trim()).filter(Boolean);
+// 含這些字的項目不發布，避免公司敏感字上網（逗號分隔）
+const SENSITIVE = (process.env.SENSITIVE_WORDS ?? 'Garmin,GARMIN,garmin,台灣國際航電,國際航電').split(',').map(s => s.trim()).filter(Boolean);
+const FULL = process.env.FULL_SYNC === '1';
+
+const DATA_FILE = path.join(ROOT, 'data', 'items.js');
+const SVG_DIR = path.join(ROOT, 'svg');
+
+if (!TOKEN) {
+  console.log('沒有設定 NOTION_TOKEN，略過同步。');
+  process.exit(0);
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function api(method, url, body, tries = 0) {
+  const res = await fetch(url.startsWith('http') ? url : API + url, {
+    method,
+    headers: {
+      Authorization: `Bearer ${TOKEN}`,
+      'Notion-Version': NOTION_VERSION,
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 429 || res.status >= 500) {
+    if (tries >= 6) throw new Error(`Notion API ${res.status}：${url}`);
+    const wait = Number(res.headers.get('retry-after') || 0) * 1000 || 1000 * 2 ** tries;
+    await sleep(wait);
+    return api(method, url, body, tries + 1);
+  }
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Notion API ${res.status}：${url}\n${t}`);
+  }
+  return res.json();
+}
+
+const plain = arr => (arr || []).map(t => t.plain_text).join('');
+
+function prop(p) {
+  if (!p) return '';
+  switch (p.type) {
+    case 'title': return plain(p.title).trim();
+    case 'rich_text': return plain(p.rich_text).trim();
+    case 'select': return p.select ? p.select.name : '';
+    case 'multi_select': return p.multi_select.map(o => o.name).join(', ');
+    case 'url': return p.url || '';
+    case 'number': return p.number ?? '';
+    case 'files': return p.files.map(f => ({ name: f.name, url: f.type === 'file' ? f.file.url : f.external.url }));
+    default: return '';
+  }
+}
+
+async function queryAll() {
+  const out = [];
+  let cursor;
+  do {
+    const r = await api('POST', `/databases/${DB_ID}/query`, { page_size: 100, start_cursor: cursor });
+    out.push(...r.results);
+    cursor = r.has_more ? r.next_cursor : undefined;
+  } while (cursor);
+  return out;
+}
+
+async function children(id) {
+  const out = [];
+  let cursor;
+  do {
+    const q = cursor ? `?page_size=100&start_cursor=${cursor}` : '?page_size=100';
+    const r = await api('GET', `/blocks/${id}/children${q}`);
+    out.push(...r.results);
+    cursor = r.has_more ? r.next_cursor : undefined;
+  } while (cursor);
+  return out;
+}
+
+// 把頁面內文轉成簡單結構：h 標題、p 段落、ul 項目、ol 編號、code 程式碼
+async function pageBody(id, depth = 0) {
+  const blocks = await children(id);
+  const out = [];
+  for (const b of blocks) {
+    const d = b[b.type] || {};
+    const x = plain(d.rich_text).trim();
+    let row = null;
+    if (/^heading_[123]$/.test(b.type)) row = { t: 'h', x };
+    else if (b.type === 'paragraph' && x && !x.startsWith('▶')) row = { t: 'p', x };
+    else if (b.type === 'bulleted_list_item') row = { t: 'ul', x };
+    else if (b.type === 'numbered_list_item') row = { t: 'ol', x };
+    else if (b.type === 'to_do') row = { t: 'ul', x };
+    else if (b.type === 'quote' || b.type === 'callout') row = x ? { t: 'p', x } : null;
+    else if (b.type === 'code') row = { t: 'code', x };
+    else if (b.type === 'equation') row = { t: 'p', x: d.expression || '' };
+    else if (b.type === 'table' && depth < 2) {
+      const rows = await children(b.id);
+      const cells = rows.filter(r => r.type === 'table_row').map(r => r.table_row.cells.map(c => plain(c).trim()));
+      if (cells.length) out.push({ t: 'table', rows: cells });
+    }
+    if (row && (row.x || row.t === 'h')) {
+      if (depth) row.d = depth;
+      out.push(row);
+    }
+    if (b.has_children && depth < 2 && b.type !== 'table' && b.type !== 'child_page' && b.type !== 'child_database') {
+      out.push(...await pageBody(b.id, depth + 1));
+    }
+  }
+  return out;
+}
+
+function loadOld() {
+  if (!fs.existsSync(DATA_FILE)) return {};
+  const s = fs.readFileSync(DATA_FILE, 'utf8');
+  const json = s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1);
+  try {
+    const d = JSON.parse(json);
+    return Object.fromEntries((d.items || []).map(i => [i.pid, i]));
+  } catch { return {}; }
+}
+
+function safeId(s) { return String(s).replace(/[^A-Za-z0-9_-]/g, '_'); }
+
+async function download(url, file) {
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(url);
+    if (r.ok) { fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); return true; }
+    await sleep(1000 * (i + 1));
+  }
+  return false;
+}
+
+async function pool(list, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (i < list.length) { const k = i++; await fn(list[k], k); }
+  }));
+}
+
+async function main() {
+  fs.mkdirSync(SVG_DIR, { recursive: true });
+  const old = FULL ? {} : loadOld();
+  const pages = await queryAll();
+  console.log(`Notion 資料庫共 ${pages.length} 頁`);
+
+  const items = [];
+  const skipped = [];
+  let updated = 0;
+
+  await pool(pages, 3, async page => {
+    const P = page.properties;
+    const it = {
+      pid: page.id,
+      id: prop(P['編號']) || page.id.slice(0, 8),
+      name: prop(P['名稱']),
+      en: prop(P['英文關鍵字']),
+      cat: prop(P['製程大類']),
+      summary: prop(P['一句話說明']),
+      app: prop(P['典型應用']),
+      points: prop(P['設計重點']),
+      video: prop(P['影片查詢']),
+      status: prop(P['狀態']),
+      edited: page.last_edited_time,
+    };
+    if (page.archived || page.in_trash) return;
+    if (SKIP_STATUS.includes(it.status)) { skipped.push(`${it.id} ${it.name}（${it.status}）`); return; }
+
+    const prev = old[page.id];
+    const files = prop(P['圖解']) || [];
+    const f = files.find(x => /\.svg(\?|$)/i.test(x.name) || /\.svg(\?|$)/i.test(x.url)) || files[0];
+    const ext = f ? ((f.name.match(/\.(svg|gif|png|jpe?g|webp)$/i) || [, 'svg'])[1].toLowerCase()) : '';
+    const img = f ? `svg/${safeId(it.id)}.${ext}` : '';
+
+    if (prev && prev.edited === it.edited && (!img || fs.existsSync(path.join(ROOT, img)))) {
+      it.body = prev.body || [];
+      it.img = prev.img || img;
+    } else {
+      it.body = await pageBody(page.id);
+      if (f && await download(f.url, path.join(ROOT, img))) it.img = img;
+      else it.img = '';
+      updated++;
+    }
+
+    const text = JSON.stringify(it);
+    const svgText = it.img && it.img.endsWith('.svg') && fs.existsSync(path.join(ROOT, it.img)) ? fs.readFileSync(path.join(ROOT, it.img), 'utf8') : '';
+    const hit = SENSITIVE.find(w => text.includes(w) || svgText.includes(w));
+    if (hit) { skipped.push(`${it.id} ${it.name}（含敏感字「${hit}」）`); return; }
+    items.push(it);
+  });
+
+  // 編號排序（M0001、M0002…）
+  items.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+
+  // 刪掉 Notion 已經沒有的圖檔
+  const keep = new Set(items.map(i => i.img).filter(Boolean).map(p => path.basename(p)));
+  for (const fn of fs.readdirSync(SVG_DIR)) {
+    if (!keep.has(fn) && fn !== '.gitkeep') fs.unlinkSync(path.join(SVG_DIR, fn));
+  }
+
+  const cats = [...new Set(items.map(i => i.cat).filter(Boolean))];
+  const data = { generated: new Date().toISOString(), count: items.length, cats, items };
+  fs.writeFileSync(DATA_FILE, '/* 由 scripts/sync-notion.mjs 自動產生，請勿手動修改，改內容請到 Notion */\nwindow.MECH_DATA = ' + JSON.stringify(data) + ';\n');
+
+  console.log(`發布 ${items.length} 項，本次更新 ${updated} 項，略過 ${skipped.length} 項`);
+  if (skipped.length) console.log('略過：\n  ' + skipped.join('\n  '));
+}
+
+main().catch(e => { console.error(e.message || e); process.exit(1); });
