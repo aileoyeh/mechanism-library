@@ -4,4 +4,4 @@
 
 網站：https://aileoyeh.github.io/mechanism-library/
 
-影片教學 : https://youtu.be/ddezUxFXYxE
+影片教學 : https://youtu.be/kmlwVJoNRpo
