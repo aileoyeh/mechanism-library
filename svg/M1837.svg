@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" font-family="Noto Sans TC, Microsoft JhengHei, sans-serif">
+<rect width="640" height="400" fill="#f7f9fc"/>
+<text x="16" y="28" font-size="17" font-weight="700" fill="#1f2d3d">M1837 胎圈三角膠貼合（Bead apex application）</text>
+<g opacity="0"><animate attributeName="opacity" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.1786;1.0000" values="1;0;0" calcMode="discrete"/><rect x="330" y="44" width="300" height="24" rx="5" fill="#1f6feb"/><text x="624" y="60" font-size="13" fill="#fff" text-anchor="end">① 胎圈鋼絲圈套上旋轉盤並撐緊</text></g>
+<g opacity="0"><animate attributeName="opacity" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.1786;0.3571;1.0000" values="0;1;0;0" calcMode="discrete"/><rect x="330" y="44" width="300" height="24" rx="5" fill="#1f6feb"/><text x="624" y="60" font-size="13" fill="#fff" text-anchor="end">② 擠出三角膠條經冷卻鼓送入</text></g>
+<g opacity="0"><animate attributeName="opacity" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.3571;0.7143;1.0000" values="0;1;0;0" calcMode="discrete"/><rect x="330" y="44" width="300" height="24" rx="5" fill="#1f6feb"/><text x="624" y="60" font-size="13" fill="#fff" text-anchor="end">③ 旋轉盤轉一圈，壓輪把膠條貼在鋼圈外緣</text></g>
+<g opacity="0"><animate attributeName="opacity" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.7143;0.8571;1.0000" values="0;1;0;0" calcMode="discrete"/><rect x="330" y="44" width="300" height="24" rx="5" fill="#1f6feb"/><text x="624" y="60" font-size="13" fill="#fff" text-anchor="end">④ 定長切刀斜切 45°</text></g>
+<g opacity="0"><animate attributeName="opacity" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.8571;1.0000" values="0;1;1" calcMode="discrete"/><rect x="330" y="44" width="300" height="24" rx="5" fill="#1f6feb"/><text x="624" y="60" font-size="13" fill="#fff" text-anchor="end">⑤ 接頭壓合，豎起三角膠後卸料</text></g>
+<g><animateTransform attributeName="transform" type="rotate" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.3571;0.7143;1.0000" values="0 230 235;0 230 235;-360 230 235;-360 230 235"/><circle cx="230" cy="235" r="110" fill="#e7ebf1" stroke="#556" stroke-width="2"/><circle cx="230" cy="235" r="96" fill="none" stroke="#555" stroke-width="7"/><line x1="230" y1="145" x2="230" y2="325" stroke="#aab" stroke-width="3"/><line x1="140" y1="235" x2="320" y2="235" stroke="#aab" stroke-width="3"/><circle cx="230" cy="235" r="104" fill="none" stroke="#333" stroke-width="10" stroke-dasharray="654" stroke-dashoffset="654" transform="rotate(-90 230 235)"><animate attributeName="stroke-dashoffset" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.3571;0.7143;1.0000" values="654;654;0;0" calcMode="linear"/><animate attributeName="opacity" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.9857;1.0000" values="1;1;0" calcMode="discrete"/></circle></g>
+<text x="230" y="239" font-size="12" fill="#223" text-anchor="middle">旋轉盤</text>
+<text x="230" y="255" font-size="10" fill="#334" text-anchor="middle">（鋼絲圈＋三角膠）</text>
+<rect x="232" y="121" width="358" height="10" fill="#333"/>
+<rect x="232" y="121" width="358" height="10" fill="#666" opacity="0"><animate attributeName="opacity" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.1786;0.7143;1.0000" values="0;1;0;0" calcMode="discrete"/></rect>
+<circle cx="560" cy="160" r="26" fill="#cfe3f5" stroke="#3a6a9a"/><text x="560" y="198" font-size="11" fill="#334" text-anchor="middle">冷卻鼓</text>
+<rect x="590" y="90" width="30" height="30" fill="#6c7a8a"/><text x="605" y="84" font-size="11" fill="#334" text-anchor="middle">擠出機</text>
+<text x="480" y="150" font-size="11" fill="#223" text-anchor="middle">← 三角膠條</text>
+<g><animateTransform attributeName="transform" type="translate" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.3214;0.3571;0.7143;0.7500;1.0000" values="0 -20;0 -20;0 0;0 0;0 -20;0 -20"/><circle cx="230" cy="111" r="12" fill="#ffd34d" stroke="#8a6d00"/></g>
+<text x="252" y="103" font-size="11" fill="#8a6d00" text-anchor="start">壓輪</text>
+<g><animateTransform attributeName="transform" type="translate" dur="14.0s" repeatCount="indefinite" keyTimes="0.0000;0.7143;0.7571;0.8000;1.0000" values="0 0;0 0;0 22;0 0;0 0"/><path d="M372 92 l16 0 l-8 22 z" fill="#c33"/></g>
+<text x="380" y="86" font-size="10" fill="#c33" text-anchor="middle">超音波斜切刀</text>
+<rect x="420" y="230" width="200" height="130" rx="6" fill="#fff" stroke="#9aa7b8"/><text x="520" y="250" font-size="11" fill="#223" text-anchor="middle">斷面</text>
+<rect x="480" y="320" width="40" height="22" fill="#777" stroke="#333"/><path d="M482 320 L500 262 L518 320 z" fill="#444"/>
+<text x="560" y="335" font-size="10" fill="#334" text-anchor="middle">鋼絲束</text><text x="560" y="290" font-size="10" fill="#334" text-anchor="middle">三角膠</text>
+<text x="16" y="392" font-size="10" fill="#889">原創示意圖・數值為示意</text></svg>
